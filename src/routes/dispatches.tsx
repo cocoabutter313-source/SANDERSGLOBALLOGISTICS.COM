@@ -120,7 +120,7 @@ function DispatchesPage() {
               ) : (
                 dispatches.map((dsp) => (
                   <tr key={dsp.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50">
-                    <td className="px-6 py-3.5 font-medium text-indigo-600">{dsp.id}</td>
+                    <td className="px-6 py-3.5 font-medium"><Link to="/dispatches/$id" params={{ id: dsp.id }} className="text-indigo-600 hover:text-indigo-800 hover:underline">{dsp.id}</Link></td>
                     <td className="px-6 py-3.5 text-gray-700">{dsp.load_id}</td>
                     <td className="px-6 py-3.5 text-gray-700">{dsp.pickup_location ?? "—"}</td>
                     <td className="px-6 py-3.5 text-gray-700">{dsp.delivery_location ?? "—"}</td>

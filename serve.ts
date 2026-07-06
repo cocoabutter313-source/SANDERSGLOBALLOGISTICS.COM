@@ -10,6 +10,10 @@
 // the takeover works across user boundaries.
 import handler from "./dist/server/server.js";
 import { handleApiRequest } from "./api-handler.ts";
+import { subscribe, unsubscribe, removeAll } from "./src/lib/websocket-pubsub.ts";
+import type { ServerWebSocket } from "bun";
+
+type WS = ServerWebSocket<{ dispatchIds: Set<string> }>;
 
 // Pinned, NOT read from the environment. The published preview URL
 // (<label>.<PUBLIC_SITE_DOMAIN>) is reverse-proxied to 0.0.0.0:3000 inside the
@@ -40,8 +44,18 @@ for (let attempt = 1; ; attempt++) {
     Bun.serve({
       port: PORT,
       hostname: HOST,
-      async fetch(req) {
+      async fetch(req, server) {
         const { pathname } = new URL(req.url);
+
+        // WebSocket upgrade for real-time dispatch tracking
+        if (pathname === "/ws") {
+          const upgraded = (server as { upgrade: (req: Request) => boolean }).upgrade(req);
+          if (!upgraded) {
+            return new Response("WebSocket upgrade failed", { status: 400 });
+          }
+          // The response is handled by the websocket handler below
+          return undefined;
+        }
 
         // Intercept /api/* requests for our REST API handler
         // (TanStack Start's flat router can't handle nested paths like
@@ -58,6 +72,31 @@ for (let attempt = 1; ; attempt++) {
         return (
           handler as { fetch: (r: Request) => Response | Promise<Response> }
         ).fetch(req);
+      },
+      websocket: {
+        open(ws: WS) {
+          console.log(`WebSocket connected`);
+        },
+        message(ws: WS, message: string | Buffer) {
+          try {
+            const msg = JSON.parse(message.toString());
+            if (msg.type === "subscribe" && msg.dispatch_id) {
+              subscribe(ws, msg.dispatch_id);
+              ws.send(JSON.stringify({ type: "subscribed", dispatch_id: msg.dispatch_id }));
+            } else if (msg.type === "unsubscribe" && msg.dispatch_id) {
+              unsubscribe(ws, msg.dispatch_id);
+              ws.send(JSON.stringify({ type: "unsubscribed", dispatch_id: msg.dispatch_id }));
+            } else {
+              ws.send(JSON.stringify({ type: "error", message: "Unknown message type. Use: {\"type\":\"subscribe\",\"dispatch_id\":\"...\"}" }));
+            }
+          } catch {
+            ws.send(JSON.stringify({ type: "error", message: "Invalid JSON" }));
+          }
+        },
+        close(ws: WS) {
+          removeAll(ws);
+          console.log(`WebSocket disconnected`);
+        },
       },
     });
     break;

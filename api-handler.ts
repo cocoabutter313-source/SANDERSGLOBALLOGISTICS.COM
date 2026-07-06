@@ -5,6 +5,7 @@
  * /api/dispatches/:id/accept that TanStack Start's flat routing can't handle.
  */
 import { execSync } from "child_process";
+import { broadcastStatusUpdate } from "./src/lib/websocket-pubsub.ts";
 
 // ── DB helper ────────────────────────────────────────────────────────────
 function query<T = Record<string, unknown>>(sql: string): T[] {
@@ -403,6 +404,9 @@ async function handleCreateStatusUpdate(req: Request): Promise<Response> {
   } else if (eventType === "delivered") {
     query(`UPDATE dispatches SET status = 'delivered', delivered_at = ${sqlValue(now)} WHERE id = ${sqlValue(dispatchId)}`);
   }
+
+  // Broadcast to WebSocket subscribers
+  broadcastStatusUpdate(dispatchId, { id, event_type: eventType, location, notes, timestamp: now });
 
   return json({ id, dispatch_id: dispatchId, event_type: eventType, location, notes, timestamp: now }, 201);
 }
